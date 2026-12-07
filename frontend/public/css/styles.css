@@ -1,0 +1,33 @@
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+.canvas-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.tab-btn.active {
+  background: #1e293b;
+  color: #ffffff;
+}
+
+.fabric-pill.active {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
+}
+
+.mode-btn.active {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}

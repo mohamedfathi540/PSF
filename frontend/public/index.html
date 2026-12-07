@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PatternNest Studio — 2D Fabric Marker &amp; Nesting Software</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- Top Navigation -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+          <i data-lucide="scissors" class="w-5 h-5"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900 truncate">PatternNest Studio</h1>
+          <p class="text-xs text-slate-500 hidden sm:block truncate">Python + OpenCV + Shapely + Gemini AI · <span id="srv-status" class="font-semibold text-emerald-600">Connecting...</span></p>
+        </div>
+      </div>
+
+      <nav class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl overflow-x-auto" aria-label="Main workspace tabs">
+        <button type="button" data-tab="nesting" class="tab-btn active px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="layout-grid" class="w-4 h-4"></i>
+          <span>Marker Nesting</span>
+        </button>
+        <button type="button" data-tab="library" class="tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="shapes" class="w-4 h-4"></i>
+          <span>Products &amp; Digitizer</span>
+        </button>
+        <button type="button" data-tab="optimizer" class="tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+          <span>Roll Width Optimizer</span>
+        </button>
+        <button type="button" data-tab="summary" class="tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="clipboard-list" class="w-4 h-4"></i>
+          <span>Order Report</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden bg-slate-900 text-white text-sm px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2 no-print">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+    <span id="toast-msg">Done</span>
+  </div>
+
+  <!-- Add New Fabric Material Modal -->
+  <div id="material-modal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="layers" class="w-4 h-4 text-blue-600"></i>
+          Add New Fabric Material
+        </h3>
+        <button type="button" id="btn-close-material-modal" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label for="mat-name" class="block text-xs font-medium text-slate-700 mb-1">Material Name (English / Arabic)</label>
+          <input id="mat-name" type="text" placeholder="e.g., Lycra Mesh (شبك ليكرا) or Waterproof" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="mat-width" class="block text-xs font-medium text-slate-700 mb-1">Default Roll Width (cm)</label>
+            <input id="mat-width" type="number" min="80" max="260" step="5" value="150" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+          </div>
+          <div>
+            <label for="mat-cost" class="block text-xs font-medium text-slate-700 mb-1">Cost (EGP / meter)</label>
+            <input id="mat-cost" type="number" min="0" max="5000" step="5" value="120" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+          </div>
+        </div>
+        <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
+          <input id="mat-allow180" type="checkbox" checked class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+          <span>Allow 180° flip (uncheck for directional nap fabrics like Velvet)</span>
+        </label>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+        <button type="button" id="btn-cancel-material" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+        <button type="button" id="btn-save-material" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm">Save Material</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create New Product Modal -->
+  <div id="product-modal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="package-plus" class="w-4 h-4 text-blue-600"></i>
+          Create New Product
+        </h3>
+        <button type="button" id="btn-close-product-modal" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label for="new-prod-code" class="block text-xs font-medium text-slate-700 mb-1">Product Code / Name</label>
+          <input id="new-prod-code" type="text" placeholder="e.g., HT205 or Neck Pillow" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+        <div>
+          <label for="new-prod-part-name" class="block text-xs font-medium text-slate-700 mb-1">First Part Name</label>
+          <input id="new-prod-part-name" type="text" placeholder="e.g., 1_ Top Cover" value="1_ Main Cover" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="new-prod-w" class="block text-xs font-medium text-slate-700 mb-1">Length (cm)</label>
+            <input id="new-prod-w" type="number" min="1" step="0.5" value="40" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+          </div>
+          <div>
+            <label for="new-prod-h" class="block text-xs font-medium text-slate-700 mb-1">Width (cm)</label>
+            <input id="new-prod-h" type="number" min="1" step="0.5" value="30" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+          </div>
+        </div>
+        <div>
+          <label for="new-prod-fabric" class="block text-xs font-medium text-slate-700 mb-1">Default Fabric Material</label>
+          <select id="new-prod-fabric" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"></select>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+        <button type="button" id="btn-cancel-product" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+        <button type="button" id="btn-save-product" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm">Create Product</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 flex-1">
+
+    <!-- ==================== TAB 1: MARKER NESTING ==================== -->
+    <section id="view-nesting" class="space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+        <!-- Left Control Panel -->
+        <aside class="lg:col-span-4 xl:col-span-3 space-y-4 no-print">
+
+          <!-- Production Order & Per-Product Layers Card -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                <i data-lucide="package" class="w-4 h-4 text-blue-600"></i>
+                Production Order
+              </h2>
+              <span class="text-[11px] font-medium text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">Per-Product Layers</span>
+            </div>
+
+            <!-- Active Products in Order (each with own Qty, Sets/Lay, Layers, Remove) -->
+            <div id="order-qty-list" class="space-y-3"></div>
+
+            <!-- AI Quick Order (Arabic / English) -->
+            <div class="pt-2.5 border-t border-slate-100 space-y-1.5">
+              <label for="in-ai-order" class="block text-[11px] font-semibold text-indigo-700 flex items-center gap-1">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> AI Quick Order (Arabic / English)
+              </label>
+              <div class="flex gap-1.5">
+                <input id="in-ai-order" type="text" placeholder="e.g. 120 HT204 (3/lay) and 80 HT202 (4/lay)" class="flex-1 min-w-0 rounded-lg border border-indigo-200 bg-indigo-50/40 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <button type="button" id="btn-ai-order" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold whitespace-nowrap">Apply</button>
+              </div>
+            </div>
+
+            <!-- Add Product to Order Controls -->
+            <div class="pt-2.5 border-t border-slate-100 space-y-2">
+              <div class="flex items-center gap-1.5" id="add-order-row">
+                <select id="sel-add-order-prod" class="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"></select>
+                <button type="button" id="btn-add-order-prod" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap flex items-center gap-1">
+                  <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add
+                </button>
+              </div>
+              <p id="lbl-order-empty-hint" class="hidden text-[11px] text-slate-400 text-center">All library products are already in this order.</p>
+            </div>
+          </div>
+
+          <!-- Fabric Roll Settings Card -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3.5">
+            <h2 class="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+              <i data-lucide="ruler" class="w-4 h-4 text-blue-600"></i>
+              Fabric Roll &amp; Cutting Rules
+            </h2>
+
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <label for="in-roll-width" class="font-medium text-slate-700">Roll Width</label>
+                <span id="lbl-roll-width" class="font-semibold text-blue-600 tabular-nums">150 cm</span>
+              </div>
+              <input id="in-roll-width" type="range" min="100" max="220" step="5" value="150" class="w-full accent-blue-600 cursor-pointer">
+              <div class="flex justify-between text-[11px] text-slate-400 mt-0.5">
+                <span>100 cm</span>
+                <span id="lbl-usable-width">Usable: 146 cm</span>
+                <span>220 cm</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label for="in-selvage" class="block text-xs font-medium text-slate-700 mb-1">Selvage / side (cm)</label>
+                <input id="in-selvage" type="number" min="0" max="10" step="0.5" value="2" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+              </div>
+              <div>
+                <label for="in-spacing" class="block text-xs font-medium text-slate-700 mb-1">Blade Gap (cm)</label>
+                <input id="in-spacing" type="number" min="0" max="3" step="0.1" value="0.4" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+              </div>
+            </div>
+
+            <div>
+              <label for="in-cost-meter" class="block text-xs font-medium text-slate-700 mb-1">Fabric Cost (EGP / meter)</label>
+              <input id="in-cost-meter" type="number" min="0" max="5000" step="5" value="120" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+
+            <div class="pt-1 space-y-2 border-t border-slate-100">
+              <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                <input id="chk-true-poly" type="checkbox" checked class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                <span>True Polygon Collision (interlock curves)</span>
+              </label>
+              <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                <input id="chk-allow-180" type="checkbox" checked class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                <span>Allow 180° Flip (locks Velvet to 0°)</span>
+              </label>
+            </div>
+
+            <button type="button" id="btn-run-nest" class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2">
+              <i data-lucide="play" class="w-4 h-4"></i>
+              <span>Run Optimal Nesting</span>
+            </button>
+          </div>
+        </aside>
+
+        <!-- Right Marker Stage -->
+        <div class="lg:col-span-8 xl:col-span-9 space-y-4">
+
+          <!-- Layout Mode Switcher + Selection Pills + Add Material -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm space-y-2.5 no-print">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-xs font-semibold text-slate-500">Layout Mode:</span>
+                <div class="inline-flex bg-slate-100 p-1 rounded-xl gap-1">
+                  <button type="button" data-layout-mode="product" class="mode-btn active px-3 py-1 rounded-lg text-xs font-semibold transition flex items-center gap-1.5">
+                    <i data-lucide="combine" class="w-3.5 h-3.5"></i>
+                    <span>By Product (Merged)</span>
+                  </button>
+                  <button type="button" data-layout-mode="fabric" class="mode-btn px-3 py-1 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5">
+                    <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+                    <span>By Fabric Material</span>
+                  </button>
+                </div>
+              </div>
+              <button type="button" id="btn-open-material-modal" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold transition flex items-center gap-1.5">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span>Add Fabric Material</span>
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5" id="fabric-pills"></div>
+              <div id="layout-mode-hint" class="text-[11px] text-slate-500 flex items-center gap-1">
+                <i data-lucide="info" class="w-3.5 h-3.5 text-blue-500"></i>
+                <span>All patterns of the selected product merged on one cutting layout</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- KPI Cards -->
+          <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+              <div class="text-xs text-slate-500">Layers to Cut</div>
+              <div id="kpi-layers" class="text-xl sm:text-2xl font-bold text-blue-600 tabular-nums mt-0.5">20</div>
+              <div id="kpi-layers-sub" class="text-[11px] text-slate-400 mt-0.5">0.00 m / layer</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+              <div class="text-xs text-slate-500">Total Roll Needed</div>
+              <div id="kpi-length" class="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums mt-0.5">0.00 m</div>
+              <div id="kpi-length-sub" class="text-[11px] text-slate-400 mt-0.5">All layers combined</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+              <div class="text-xs text-slate-500">Fabric Utilization</div>
+              <div id="kpi-util" class="text-xl sm:text-2xl font-bold text-emerald-600 tabular-nums mt-0.5">0.0%</div>
+              <div id="kpi-util-sub" class="text-[11px] text-slate-400 mt-0.5">True polygon area</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+              <div class="text-xs text-slate-500">Fabric Waste</div>
+              <div id="kpi-waste" class="text-xl sm:text-2xl font-bold text-rose-600 tabular-nums mt-0.5">0.0%</div>
+              <div id="kpi-waste-sub" class="text-[11px] text-slate-400 mt-0.5">Includes selvage</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm col-span-2 sm:col-span-1">
+              <div class="text-xs text-slate-500">Estimated Cost</div>
+              <div id="kpi-cost" class="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums mt-0.5">0 EGP</div>
+              <div id="kpi-pcs-sub" class="text-[11px] text-slate-400 mt-0.5">0 pieces / lay</div>
+            </div>
+          </div>
+
+          <!-- Marker Canvas Card -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 no-print">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-sm font-semibold text-slate-900" id="marker-title">Cutting Marker Layout</span>
+                <span id="marker-engine-badge" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">True Polygon Interlock</span>
+                <span id="marker-layer-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">1-Layer Marker × 20 layers</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" id="btn-ai-advise" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-xs font-semibold text-white flex items-center gap-1">
+                  <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> AI Waste Advisor
+                </button>
+                <button type="button" id="btn-export-svg" class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 flex items-center gap-1">
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i> 1:1 SVG
+                </button>
+                <button type="button" id="btn-export-dxf" class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 flex items-center gap-1">
+                  <i data-lucide="file-code-2" class="w-3.5 h-3.5"></i> 1:1 DXF
+                </button>
+                <button type="button" id="btn-export-csv" class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 flex items-center gap-1">
+                  <i data-lucide="table" class="w-3.5 h-3.5"></i> Excel CSV
+                </button>
+                <button type="button" id="btn-print" class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 flex items-center gap-1">
+                  <i data-lucide="printer" class="w-3.5 h-3.5"></i> Print
+                </button>
+              </div>
+            </div>
+
+            <div id="ai-advisor-box" class="hidden mx-4 mt-3 p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-950 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-indigo-800 flex items-center gap-1.5"><i data-lucide="sparkles" class="w-4 h-4"></i> AI Cutting-Room Recommendations</span>
+                <button type="button" id="btn-close-ai-advisor" class="text-indigo-400 hover:text-indigo-700"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+              </div>
+              <p id="ai-advisor-headline" class="font-semibold"></p>
+              <ul id="ai-advisor-tips" class="list-disc pl-4 space-y-1 text-indigo-900"></ul>
+            </div>
+
+            <div class="p-4 bg-slate-100/70 canvas-scroll">
+              <svg id="marker-svg" class="block mx-auto bg-white rounded-xl border border-slate-200 shadow-inner" role="img" aria-label="2D Fabric Cutting Marker"></svg>
+            </div>
+
+            <!-- Selected Piece Inspector + Legend -->
+            <div class="px-4 py-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div id="marker-legend" class="flex flex-wrap items-center gap-3"></div>
+              <div id="piece-inspector" class="text-slate-500 font-medium tabular-nums">Click any piece on the roll to inspect X/Y coordinates</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: PRODUCTS, PARTS & PHOTO DIGITIZER ==================== -->
+    <section id="view-library" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">Products, Pattern Parts &amp; Photo Digitizer</h2>
+          <p class="text-xs sm:text-sm text-slate-500">All cuts are grouped under their parent product (HT204, HT202). Edit a whole product or any individual part, or add new parts from photos.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="btn-open-product-modal" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm">
+            <i data-lucide="package-plus" class="w-4 h-4"></i> New Product
+          </button>
+          <button type="button" id="btn-lib-add-material" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm">
+            <i data-lucide="layers" class="w-4 h-4"></i> Add Fabric Material
+          </button>
+          <button type="button" id="btn-open-digitizer" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm">
+            <i data-lucide="camera" class="w-4 h-4"></i> Add Part from Photo
+          </button>
+          <button type="button" id="btn-export-json" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-medium text-slate-700 flex items-center gap-1.5">
+            <i data-lucide="download" class="w-4 h-4"></i> Backup JSON
+          </button>
+          <label class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-medium text-slate-700 flex items-center gap-1.5 cursor-pointer">
+            <i data-lucide="upload" class="w-4 h-4"></i> Import JSON
+            <input id="in-import-json" type="file" accept=".json" class="hidden">
+          </label>
+          <button type="button" id="btn-reset-defaults" class="px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs sm:text-sm font-medium text-rose-700">
+            Reset Defaults
+          </button>
+        </div>
+      </div>
+
+      <!-- Fabric Materials List Bar -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Registered Fabric Materials</h3>
+          <span class="text-xs text-slate-400">Assign any product or part below to any material</span>
+        </div>
+        <div id="materials-list" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <!-- Photo Digitizer Panel (collapsible) -->
+      <div id="digitizer-panel" class="hidden bg-white rounded-2xl border-2 border-blue-200 p-5 shadow-sm space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="scan-line" class="w-4 h-4 text-blue-600"></i>
+            Photo-to-Polygon Part Digitizer
+          </h3>
+          <button type="button" id="btn-close-digitizer" class="text-slate-400 hover:text-slate-600 p-1">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <!-- Left: Photo Upload & Live Contour Preview -->
+          <div class="lg:col-span-6 space-y-3">
+            <label class="block border-2 border-dashed border-slate-300 hover:border-blue-400 rounded-xl p-4 text-center cursor-pointer transition bg-slate-50">
+              <i data-lucide="image-plus" class="w-6 h-6 text-blue-600 mx-auto mb-1"></i>
+              <span class="block text-sm font-medium text-slate-700">Click to upload white cardboard pattern photo</span>
+              <span class="block text-xs text-slate-400 mt-0.5">JPG or PNG on a darker background table</span>
+              <input id="dig-file" type="file" accept="image/*" class="hidden">
+            </label>
+
+            <div class="bg-slate-900 rounded-xl p-2 flex items-center justify-center min-h-[210px] relative overflow-hidden">
+              <canvas id="dig-canvas" class="max-w-full max-h-[240px] rounded-lg"></canvas>
+              <span id="dig-placeholder" class="text-xs text-slate-400">Upload a photo or use default rectangle shape</span>
+            </div>
+
+            <div class="flex items-center gap-3">
+              <label for="dig-thresh" class="text-xs font-medium text-slate-700 whitespace-nowrap">White Threshold</label>
+              <input id="dig-thresh" type="range" min="80" max="230" value="155" class="flex-1 accent-blue-600">
+              <span id="dig-thresh-val" class="text-xs font-semibold text-slate-700 tabular-nums w-8">155</span>
+            </div>
+          </div>
+
+          <!-- Right: Metadata Form -->
+          <div class="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-3 content-start">
+            <div class="sm:col-span-2">
+              <label for="dig-name" class="block text-xs font-medium text-slate-700 mb-1">Part Name</label>
+              <input id="dig-name" type="text" placeholder="e.g., 5_ Side Gusset" class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
+            </div>
+            <div>
+              <label for="dig-prod" class="block text-xs font-medium text-slate-700 mb-1">Parent Product</label>
+              <input id="dig-prod" type="text" placeholder="e.g., HT204" value="HT204" class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
+            </div>
+            <div>
+              <label for="dig-fabric" class="block text-xs font-medium text-slate-700 mb-1">Fabric Material</label>
+              <select id="dig-fabric" class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"></select>
+            </div>
+            <div>
+              <label for="dig-w" class="block text-xs font-medium text-slate-700 mb-1">Roll-Length Dim (cm)</label>
+              <input id="dig-w" type="number" step="0.5" min="1" value="40" class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
+            </div>
+            <div>
+              <label for="dig-h" class="block text-xs font-medium text-slate-700 mb-1">Roll-Width Dim (cm)</label>
+              <input id="dig-h" type="number" step="0.5" min="1" value="30" class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
+            </div>
+            <div>
+              <label for="dig-qty" class="block text-xs font-medium text-slate-700 mb-1">Qty per Product Unit</label>
+              <input id="dig-qty" type="number" min="1" max="20" value="1" class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
+            </div>
+            <div>
+              <label for="dig-orient" class="block text-xs font-medium text-slate-700 mb-1">Orientation Lock</label>
+              <select id="dig-orient" class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white">
+                <option value="horizontal">Always Horizontal</option>
+                <option value="vertical">Always Vertical</option>
+              </select>
+            </div>
+            <div class="sm:col-span-2 pt-1">
+              <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input id="dig-allow180" type="checkbox" checked class="rounded border-slate-300 text-blue-600">
+                <span>Allow 180° flip (uncheck for Velvet / directional nap fabrics)</span>
+              </label>
+            </div>
+            <div class="sm:col-span-2 pt-2 flex flex-wrap justify-between items-center gap-2">
+              <button type="button" id="btn-ai-read-photo" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5">
+                <i data-lucide="sparkles" class="w-4 h-4"></i> Python OpenCV + AI Read Photo
+              </button>
+              <button type="button" id="btn-save-pattern" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm">
+                Save Part to Product
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Merged Product Containers (Each product holds all its parts with whole-product & per-part editing) -->
+      <div id="pattern-grid" class="space-y-5"></div>
+    </section>
+
+    <!-- ==================== TAB 3: ROLL WIDTH OPTIMIZER ==================== -->
+    <section id="view-optimizer" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">Supplier Roll Width Optimizer</h2>
+          <p class="text-xs sm:text-sm text-slate-500">Compare fabric waste, total roll meters (across each product's own layers), and cost across standard supplier roll widths.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <select id="opt-fabric-select" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700"></select>
+          <button type="button" id="btn-run-optimizer" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm flex items-center gap-1.5">
+            <i data-lucide="sparkles" class="w-4 h-4"></i> Compare Roll Widths
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <h3 class="text-sm font-semibold text-slate-900 mb-3">Utilization % vs. Waste % by Roll Width</h3>
+          <div class="relative h-72">
+            <canvas id="opt-chart"></canvas>
+          </div>
+        </div>
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm overflow-x-auto">
+          <h3 class="text-sm font-semibold text-slate-900 mb-3">Width Comparison Table</h3>
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-slate-200 text-slate-500">
+                <th class="py-2 pr-2 font-medium">Width</th>
+                <th class="py-2 px-2 font-medium">Total Roll</th>
+                <th class="py-2 px-2 font-medium">Waste</th>
+                <th class="py-2 px-2 font-medium">Cost</th>
+                <th class="py-2 pl-2 font-medium text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="opt-table-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: FULL ORDER REPORT ==================== -->
+    <section id="view-summary" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">Full Production Order Consumption Report</h2>
+          <p class="text-xs sm:text-sm text-slate-500">Per-product sets/lay, layers to cut, single-marker length, and total fabric roll meters needed.</p>
+        </div>
+        <button type="button" id="btn-export-full-csv" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center gap-1.5 shadow-sm">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Download Full Order CSV
+        </button>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-200 text-xs text-slate-500 uppercase tracking-wider">
+              <th class="py-3 px-4 font-semibold" id="summary-col-group">Product / Fabric Group</th>
+              <th class="py-3 px-4 font-semibold">Sets / Lay</th>
+              <th class="py-3 px-4 font-semibold">Layers (Plies)</th>
+              <th class="py-3 px-4 font-semibold">1-Layer Marker</th>
+              <th class="py-3 px-4 font-semibold">Total Roll Needed</th>
+              <th class="py-3 px-4 font-semibold">Utilization</th>
+              <th class="py-3 px-4 font-semibold">Waste</th>
+              <th class="py-3 px-4 font-semibold text-right">Est. Cost (EGP)</th>
+            </tr>
+          </thead>
+          <tbody id="summary-table-body" class="divide-y divide-slate-100"></tbody>
+          <tfoot id="summary-table-foot" class="bg-slate-50 font-semibold border-t border-slate-200"></tfoot>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

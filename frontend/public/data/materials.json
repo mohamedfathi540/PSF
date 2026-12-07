@@ -1,0 +1,20 @@
+[
+  {
+    "name": "Heidi (هايدي)",
+    "defaultWidthCm": 150,
+    "costPerMeter": 120,
+    "allow180": true
+  },
+  {
+    "name": "Dotted Base (قماش محبب)",
+    "defaultWidthCm": 150,
+    "costPerMeter": 95,
+    "allow180": true
+  },
+  {
+    "name": "Velvet (قطيفة)",
+    "defaultWidthCm": 150,
+    "costPerMeter": 145,
+    "allow180": false
+  }
+]

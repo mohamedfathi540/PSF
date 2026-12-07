@@ -1,0 +1,34 @@
+services:
+  backend:
+    build: ./backend
+    container_name: patternnest-api
+    restart: unless-stopped
+    environment:
+      - DB_PATH=/app/data/patternnest.db
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+    volumes:
+      - patternnest_data:/app/data
+
+  frontend:
+    build: ./frontend
+    container_name: patternnest-web
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${APP_PORT:-8085}:80"
+
+  # Optional: Cloudflare Tunnel (zero open firewall ports + free auto-HTTPS)
+  # Uncomment after adding CLOUDFLARE_TUNNEL_TOKEN in .env:
+  #
+  # cloudflared:
+  #   image: cloudflare/cloudflared:latest
+  #   container_name: patternnest-tunnel
+  #   restart: unless-stopped
+  #   command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+  #   depends_on:
+  #     - frontend
+
+volumes:
+  patternnest_data:

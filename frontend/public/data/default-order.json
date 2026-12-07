@@ -1,0 +1,16 @@
+[
+  {
+    "product": "HT204",
+    "targetUnits": 60,
+    "setsPerLayer": 3,
+    "layerMode": "auto",
+    "manualLayers": 20
+  },
+  {
+    "product": "HT202",
+    "targetUnits": 60,
+    "setsPerLayer": 5,
+    "layerMode": "auto",
+    "manualLayers": 12
+  }
+]

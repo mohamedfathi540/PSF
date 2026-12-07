@@ -1,0 +1,559 @@
+import {
+  state, saveState, getUniqueProducts, getActiveOrderProducts,
+  getOrderItem, calcItemLayers, getUniqueFabrics, getMaterialObj
+} from './state.js';
+import { nestBatch, transformPoly } from './nesting-engine.js';
+
+export function showToast(msg) {
+  const t = document.getElementById('toast');
+  document.getElementById('toast-msg').textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => t.classList.add('hidden'), 2600);
+}
+
+export function syncRollLabels() {
+  document.getElementById('lbl-roll-width').textContent = `${state.rollWidthCm} cm`;
+  document.getElementById('lbl-usable-width').textContent = `Usable: ${(state.rollWidthCm - 2 * state.selvageCm).toFixed(1)} cm`;
+}
+
+export function renderOrderInputs() {
+  const container = document.getElementById('order-qty-list');
+  const allLibraryProds = getUniqueProducts();
+  state.orderItems = state.orderItems.filter(o => allLibraryProds.includes(o.product));
+
+  if (state.orderItems.length === 0) {
+    container.innerHTML = '<div class="text-xs text-slate-400 text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">No products in order. Add a product below.</div>';
+  } else {
+    container.innerHTML = state.orderItems.map(ord => {
+      const count = state.patterns.filter(p => p.product === ord.product).length;
+      const calc = calcItemLayers(ord);
+      const isAuto = ord.layerMode !== 'manual';
+      const extra = calc.unitsCut - ord.targetUnits;
+      const formula = isAuto
+        ? `${ord.targetUnits} units ÷ ${calc.setsPerLayer}/lay = ${calc.layers} layers` + (extra > 0 ? ` (+${extra})` : '')
+        : `${calc.layers} layers × ${calc.setsPerLayer}/lay = ${calc.unitsCut} units`;
+
+      return `
+        <div class="bg-slate-50 rounded-xl p-3 border border-slate-200/90 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-sm font-bold text-slate-900 truncate">${ord.product}</span>
+              <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-600">${count} parts</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <div class="inline-flex bg-white border border-slate-200 p-0.5 rounded-lg text-[10px]">
+                <button type="button" data-p-lmode="${ord.product}" data-mode="auto" class="px-1.5 py-0.5 rounded font-semibold ${isAuto ? 'bg-slate-900 text-white' : 'text-slate-500'}">Auto</button>
+                <button type="button" data-p-lmode="${ord.product}" data-mode="manual" class="px-1.5 py-0.5 rounded font-semibold ${!isAuto ? 'bg-slate-900 text-white' : 'text-slate-500'}">Manual</button>
+              </div>
+              <button type="button" data-rem-ord="${ord.product}" class="text-slate-400 hover:text-rose-600 p-0.5 rounded" title="Remove ${ord.product} from order">
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5">
+            <div>
+              <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Target Qty</label>
+              <input type="number" min="0" max="5000" value="${ord.targetUnits}" data-p-qty="${ord.product}" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold tabular-nums">
+            </div>
+            <div>
+              <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Sets / Lay</label>
+              <input type="number" min="1" max="20" value="${ord.setsPerLayer}" data-p-sets="${ord.product}" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold tabular-nums text-blue-700">
+            </div>
+            <div>
+              <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Layers</label>
+              <input type="number" min="1" max="500" value="${calc.layers}" data-p-layers="${ord.product}" ${isAuto ? 'readonly' : ''} class="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold tabular-nums ${isAuto ? 'bg-slate-100 text-slate-600' : 'bg-white text-slate-900'}">
+            </div>
+          </div>
+          <div class="text-[11px] text-slate-500 tabular-nums">${formula}</div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  const activeSet = new Set(getActiveOrderProducts());
+  const availableToAdd = allLibraryProds.filter(p => !activeSet.has(p));
+  const addRow = document.getElementById('add-order-row');
+  const emptyHint = document.getElementById('lbl-order-empty-hint');
+  const sel = document.getElementById('sel-add-order-prod');
+
+  if (availableToAdd.length > 0) {
+    addRow.classList.remove('hidden');
+    emptyHint.classList.add('hidden');
+    sel.innerHTML = availableToAdd.map(p => `<option value="${p}">${p} (${state.patterns.filter(x => x.product === p).length} parts)</option>`).join('');
+  } else {
+    addRow.classList.add('hidden');
+    emptyHint.classList.remove('hidden');
+  }
+
+  window.lucide?.createIcons();
+
+  container.querySelectorAll('[data-p-lmode]').forEach(btn => btn.addEventListener('click', () => {
+    const ord = getOrderItem(btn.dataset.pLmode);
+    if (!ord) return;
+    if (btn.dataset.mode === 'manual' && ord.layerMode !== 'manual') {
+      ord.manualLayers = Math.max(1, calcItemLayers(ord).layers || 1);
+    }
+    ord.layerMode = btn.dataset.mode;
+    saveState(); renderOrderInputs(); renderGroupPills(); runAndRenderNesting();
+  }));
+  container.querySelectorAll('[data-p-qty]').forEach(inp => inp.addEventListener('change', () => {
+    const ord = getOrderItem(inp.dataset.pQty);
+    if (!ord) return;
+    ord.targetUnits = Math.max(0, Math.min(5000, parseInt(inp.value || '0', 10)));
+    saveState(); renderOrderInputs(); renderGroupPills(); runAndRenderNesting();
+  }));
+  container.querySelectorAll('[data-p-sets]').forEach(inp => inp.addEventListener('change', () => {
+    const ord = getOrderItem(inp.dataset.pSets);
+    if (!ord) return;
+    ord.setsPerLayer = Math.max(1, Math.min(20, parseInt(inp.value || '1', 10)));
+    saveState(); renderOrderInputs(); renderGroupPills(); runAndRenderNesting();
+  }));
+  container.querySelectorAll('[data-p-layers]').forEach(inp => inp.addEventListener('change', () => {
+    const ord = getOrderItem(inp.dataset.pLayers);
+    if (!ord || ord.layerMode !== 'manual') return;
+    ord.manualLayers = Math.max(1, Math.min(500, parseInt(inp.value || '1', 10)));
+    saveState(); renderOrderInputs(); renderGroupPills(); runAndRenderNesting();
+  }));
+  container.querySelectorAll('[data-rem-ord]').forEach(btn => btn.addEventListener('click', () => {
+    const prod = btn.dataset.remOrd;
+    state.orderItems = state.orderItems.filter(o => o.product !== prod);
+    saveState(); renderOrderInputs(); renderGroupPills(); runAndRenderNesting();
+    showToast(`Removed ${prod} from production order`);
+  }));
+}
+
+export function renderGroupPills() {
+  const container = document.getElementById('fabric-pills');
+  const hint = document.getElementById('layout-mode-hint');
+
+  document.querySelectorAll('[data-layout-mode]').forEach(btn => {
+    const active = btn.dataset.layoutMode === state.layoutMode;
+    btn.classList.toggle('active', active);
+    btn.classList.toggle('text-slate-600', !active);
+  });
+
+  const activeProds = getActiveOrderProducts();
+  if (state.layoutMode === 'product') {
+    if (state.activeProduct !== '__ALL__' && !activeProds.includes(state.activeProduct)) {
+      state.activeProduct = activeProds[0] || '__ALL__';
+    }
+    const items = [
+      ...activeProds.map(p => {
+        const c = calcItemLayers(getOrderItem(p));
+        return { key: p, text: `${p} (${c.setsPerLayer}/lay · ${c.layers}L)` };
+      }),
+      ...(activeProds.length > 1 ? [{ key: '__ALL__', text: 'All Ordered Merged' }] : [])
+    ];
+    container.innerHTML = items.length > 0 ? items.map(it => `
+      <button type="button" data-group-pill="${it.key}" class="fabric-pill ${it.key === state.activeProduct ? 'active' : 'bg-white text-slate-700 hover:bg-slate-50'} px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold transition">${it.text}</button>
+    `).join('') : '<span class="text-xs text-slate-400">Add a product to the order to generate a marker</span>';
+    hint.innerHTML = '<i data-lucide="info" class="w-3.5 h-3.5 text-blue-500"></i><span>All parts of each product merged with its own sets/lay &amp; layers</span>';
+  } else {
+    const fabrics = getUniqueFabrics();
+    if (!fabrics.includes(state.activeFabric) && fabrics.length > 0) state.activeFabric = fabrics[0];
+    container.innerHTML = fabrics.map(f => `
+      <button type="button" data-group-pill="${f}" class="fabric-pill ${f === state.activeFabric ? 'active' : 'bg-white text-slate-700 hover:bg-slate-50'} px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold transition">${f}</button>
+    `).join('');
+    hint.innerHTML = '<i data-lucide="info" class="w-3.5 h-3.5 text-blue-500"></i><span>Ordered parts grouped strictly by fabric roll material</span>';
+  }
+
+  window.lucide?.createIcons();
+
+  container.querySelectorAll('[data-group-pill]').forEach(btn => btn.addEventListener('click', () => {
+    const key = btn.dataset.groupPill;
+    if (state.layoutMode === 'product') state.activeProduct = key;
+    else {
+      state.activeFabric = key;
+      const mat = getMaterialObj(key);
+      if (mat && mat.costPerMeter) {
+        state.costPerMeter = mat.costPerMeter;
+        document.getElementById('in-cost-meter').value = mat.costPerMeter;
+      }
+    }
+    renderGroupPills();
+    runAndRenderNesting();
+  }));
+
+  const optSel = document.getElementById('opt-fabric-select');
+  const fabrics = getUniqueFabrics();
+  const currentKey = state.layoutMode === 'product' ? `product::${state.activeProduct}` : `fabric::${state.activeFabric}`;
+  optSel.innerHTML = `
+    <optgroup label="By Product (Merged)">
+      ${activeProds.map(p => `<option value="product::${p}" ${currentKey === `product::${p}` ? 'selected' : ''}>${p} — All Parts Merged</option>`).join('')}
+    </optgroup>
+    <optgroup label="By Fabric Material">
+      ${fabrics.map(f => `<option value="fabric::${f}" ${currentKey === `fabric::${f}` ? 'selected' : ''}>${f}</option>`).join('')}
+    </optgroup>
+  `;
+}
+
+export function runAndRenderNesting() {
+  const groupKey = state.layoutMode === 'product' ? state.activeProduct : state.activeFabric;
+  const res = nestBatch(state.layoutMode, groupKey, state.rollWidthCm, state.selvageCm, state.spacingCm, state.truePoly, state.allow180Global);
+  state.lastResult = res;
+
+  const markerMeters = res.markerLengthCm / 100;
+  const totalMeters = res.totalRollLengthCm / 100;
+  const totalCost = totalMeters * state.costPerMeter;
+  const costPerUnit = res.unitsCut > 0 ? totalCost / res.unitsCut : 0;
+
+  document.getElementById('kpi-layers').textContent = `${res.layers}`;
+  document.getElementById('kpi-layers-sub').textContent = `${markerMeters.toFixed(2)} m / layer · ${res.setsSummary}`;
+  document.getElementById('kpi-length').textContent = `${totalMeters.toFixed(2)} m`;
+  document.getElementById('kpi-length-sub').textContent = `Cuts ${res.unitsCut} units (${res.layers} × ${markerMeters.toFixed(2)} m)`;
+  document.getElementById('kpi-util').textContent = `${res.utilization.toFixed(1)}%`;
+  document.getElementById('kpi-waste').textContent = `${res.waste.toFixed(1)}%`;
+  document.getElementById('kpi-cost').textContent = `${Math.round(totalCost).toLocaleString()} EGP`;
+  document.getElementById('kpi-pcs-sub').textContent = `${costPerUnit.toFixed(1)} EGP / unit · ${res.placed.length} pcs/lay`;
+
+  document.getElementById('marker-title').textContent = `${res.label} — ${res.rollWidthCm} cm Roll`;
+  document.getElementById('marker-engine-badge').textContent = state.truePoly ? 'True Polygon Interlock' : 'Bounding-Box Mode';
+  document.getElementById('marker-layer-badge').textContent = `1-Layer Marker (${markerMeters.toFixed(2)} m) × ${res.layers} layers`;
+
+  renderMarkerSVG(res);
+}
+
+function renderMarkerSVG(res) {
+  const svg = document.getElementById('marker-svg');
+  const padL = 48, padT = 32, padR = 30, padB = 22, scale = 2.4;
+  const displayLenCm = Math.max(120, Math.ceil(res.markerLengthCm + 18));
+  const rollWpx = displayLenCm * scale;
+  const rollHpx = res.rollWidthCm * scale;
+  const svgW = Math.max(680, padL + rollWpx + padR);
+  const svgH = padT + rollHpx + padB;
+
+  svg.setAttribute('width', svgW);
+  svg.setAttribute('height', svgH);
+  svg.setAttribute('viewBox', `0 0 ${svgW} ${svgH}`);
+
+  const selvPx = res.selvageCm * scale;
+  let html = `<rect x="${padL}" y="${padT}" width="${rollWpx}" height="${rollHpx}" fill="#f8fafc" stroke="#64748b" stroke-width="1.5" rx="3"/>`;
+  if (selvPx > 0) {
+    html += `<rect x="${padL}" y="${padT}" width="${rollWpx}" height="${selvPx}" fill="#e2e8f0" fill-opacity="0.6"/>`;
+    html += `<rect x="${padL}" y="${padT + rollHpx - selvPx}" width="${rollWpx}" height="${selvPx}" fill="#e2e8f0" fill-opacity="0.6"/>`;
+    html += `<line x1="${padL}" y1="${padT + selvPx}" x2="${padL + rollWpx}" y2="${padT + selvPx}" stroke="#94a3b8" stroke-dasharray="4 3" stroke-width="1"/>`;
+    html += `<line x1="${padL}" y1="${padT + rollHpx - selvPx}" x2="${padL + rollWpx}" y2="${padT + rollHpx - selvPx}" stroke="#94a3b8" stroke-dasharray="4 3" stroke-width="1"/>`;
+  }
+  for (let cm = 0; cm <= displayLenCm; cm += 50) {
+    const x = padL + cm * scale;
+    html += `<line x1="${x}" y1="${padT - 6}" x2="${x}" y2="${padT}" stroke="#64748b" stroke-width="1"/>`;
+    html += `<text x="${x}" y="${padT - 10}" text-anchor="middle" font-size="11" fill="#475569">${cm === 0 ? '0' : (cm / 100).toFixed(1) + 'm'}</text>`;
+  }
+  html += `<text x="${padL - 8}" y="${padT + rollHpx / 2 + 4}" text-anchor="end" font-size="11" font-weight="600" fill="#475569">${res.rollWidthCm}cm</text>`;
+
+  if (res.markerLengthCm > 0) {
+    const cutX = padL + res.markerLengthCm * scale;
+    html += `<line x1="${cutX}" y1="${padT - 4}" x2="${cutX}" y2="${padT + rollHpx + 4}" stroke="#ef4444" stroke-width="1.8" stroke-dasharray="5 3"/>`;
+    html += `<text x="${cutX + 4}" y="${padT + 14}" font-size="11" font-weight="700" fill="#dc2626">${(res.markerLengthCm / 100).toFixed(2)}m</text>`;
+  }
+
+  const seenPatterns = new Map();
+  res.placed.forEach((item, idx) => {
+    const p = item.pattern;
+    seenPatterns.set(p.id, p);
+    const pts = transformPoly(p.poly, p.widthCm * scale, p.heightCm * scale, item.angle);
+    const ox = padL + item.xCm * scale;
+    const oy = padT + selvPx + item.yCm * scale;
+    const d = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'} ${(ox + x).toFixed(1)} ${(oy + y).toFixed(1)}`).join(' ') + ' Z';
+    const cx = ox + (p.widthCm * scale) / 2;
+    const cy = oy + (p.heightCm * scale) / 2;
+    const arrow = p.orientation === 'vertical' ? '↕' : '↔';
+
+    html += `<g class="placed-piece cursor-pointer" data-pidx="${idx}">`;
+    html += `<path d="${d}" fill="${p.color}" fill-opacity="0.22" stroke="${p.color}" stroke-width="1.5"/>`;
+    if (p.widthCm * scale > 28 && p.heightCm * scale > 22) {
+      html += `<text x="${cx.toFixed(1)}" y="${(cy - 2).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f172a">${p.id}</text>`;
+      html += `<text x="${cx.toFixed(1)}" y="${(cy + 10).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="#475569">${arrow} ${item.angle}°</text>`;
+    }
+    html += '</g>';
+  });
+
+  if (res.placed.length === 0) {
+    html += `<text x="${svgW / 2}" y="${svgH / 2}" text-anchor="middle" font-size="14" fill="#64748b">No pieces scheduled. Add a product to the order or increase Target Qty.</text>`;
+  }
+
+  svg.innerHTML = html;
+  svg.querySelectorAll('.placed-piece').forEach(g => g.addEventListener('click', () => {
+    const item = res.placed[parseInt(g.dataset.pidx, 10)];
+    const insp = document.getElementById('piece-inspector');
+    insp.textContent = `Selected: ${item.pattern.name} [${item.pattern.fabric}] · X = ${item.xCm.toFixed(1)} cm, Y = ${(item.yCm + res.selvageCm).toFixed(1)} cm · Rot ${item.angle}°`;
+    insp.classList.add('text-blue-700');
+  }));
+
+  document.getElementById('marker-legend').innerHTML = [...seenPatterns.values()].map(p => `
+    <span class="inline-flex items-center gap-1.5 text-slate-700">
+      <span class="w-3 h-3 rounded-sm inline-block" style="background:${p.color};"></span>
+      <span class="font-medium">${p.id}</span>
+      <span class="text-slate-400">(${p.widthCm}×${p.heightCm} cm)</span>
+    </span>
+  `).join('');
+}
+
+export function renderMaterialsBar() {
+  const list = document.getElementById('materials-list');
+  list.innerHTML = state.materials.map(m => {
+    const count = state.patterns.filter(p => p.fabric === m.name).length;
+    return `
+      <div class="inline-flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs">
+        <span class="font-semibold text-slate-800">${m.name}</span>
+        <span class="text-slate-400">${m.defaultWidthCm}cm · ${m.costPerMeter} EGP/m · ${m.allow180 ? '0°/180°' : '0° Lock'}</span>
+        <span class="px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 font-semibold">${count} pcs</span>
+        ${state.materials.length > 1 ? `<button type="button" data-del-mat="${m.name}" class="text-slate-400 hover:text-rose-600 ml-0.5"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>` : ''}
+      </div>
+    `;
+  }).join('');
+
+  const fabrics = getUniqueFabrics();
+  document.getElementById('dig-fabric').innerHTML = fabrics.map(f => `<option value="${f}">${f}</option>`).join('');
+  document.getElementById('new-prod-fabric').innerHTML = fabrics.map(f => `<option value="${f}">${f}</option>`).join('');
+  window.lucide?.createIcons();
+
+  list.querySelectorAll('[data-del-mat]').forEach(btn => btn.addEventListener('click', () => {
+    const name = btn.dataset.delMat;
+    state.materials = state.materials.filter(m => m.name !== name);
+    saveState(); renderMaterialsBar(); renderGroupPills(); renderPatternLibrary();
+    showToast(`Removed material ${name}`);
+  }));
+}
+
+export function renderPatternLibrary() {
+  renderMaterialsBar();
+  const fabrics = getUniqueFabrics();
+  const prods = getUniqueProducts();
+  const grid = document.getElementById('pattern-grid');
+
+  grid.innerHTML = prods.map(prod => {
+    const parts = state.patterns.filter(p => p.product === prod);
+    const totalCutsPerUnit = parts.reduce((s, p) => s + p.qtyPerUnit, 0);
+    const inOrder = Boolean(getOrderItem(prod));
+
+    const partsHtml = parts.map(p => {
+      const aspect = p.widthCm / Math.max(1, p.heightCm);
+      const boxW = aspect >= 1 ? 104 : Math.max(24, 104 * aspect);
+      const boxH = aspect >= 1 ? Math.max(24, 104 / aspect) : 104;
+      const ox = (120 - boxW) / 2, oy = (100 - boxH) / 2;
+      const d = p.poly.map(([nx, ny], i) => `${i === 0 ? 'M' : 'L'} ${(ox + nx * boxW).toFixed(1)} ${(oy + ny * boxH).toFixed(1)}`).join(' ') + ' Z';
+      return `
+        <div class="bg-slate-50/80 rounded-xl border border-slate-200 p-3 flex flex-col gap-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <input type="text" value="${p.name}" data-edit-name="${p.id}" class="flex-1 min-w-0 bg-white rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold text-slate-900">
+            <button type="button" data-del-pat="${p.id}" class="text-slate-400 hover:text-rose-600 p-1 rounded-lg shrink-0"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+          </div>
+          <div class="bg-white rounded-lg border border-slate-100 flex items-center justify-center py-1.5">
+            <svg width="120" height="100" viewBox="0 0 120 100"><path d="${d}" fill="${p.color}" fill-opacity="0.22" stroke="${p.color}" stroke-width="2"/></svg>
+          </div>
+          <div>
+            <label class="text-[10px] text-slate-400 block mb-0.5">Fabric Material</label>
+            <select data-edit-fab="${p.id}" class="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700">
+              ${fabrics.map(f => `<option value="${f}" ${f === p.fabric ? 'selected' : ''}>${f}</option>`).join('')}
+            </select>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5 text-xs">
+            <div><label class="text-[10px] text-slate-400 block">Len (cm)</label><input type="number" step="0.5" min="1" value="${p.widthCm}" data-edit-w="${p.id}" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-semibold tabular-nums"></div>
+            <div><label class="text-[10px] text-slate-400 block">Wid (cm)</label><input type="number" step="0.5" min="1" value="${p.heightCm}" data-edit-h="${p.id}" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-semibold tabular-nums"></div>
+            <div><label class="text-[10px] text-slate-400 block">Qty / Unit</label><input type="number" min="1" max="20" value="${p.qtyPerUnit}" data-edit-q="${p.id}" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-semibold tabular-nums"></div>
+          </div>
+          <div class="flex items-center justify-between pt-1.5 border-t border-slate-200/70 text-[11px] gap-2">
+            <select data-edit-orient="${p.id}" class="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-600">
+              <option value="horizontal" ${p.orientation === 'horizontal' ? 'selected' : ''}>↔ Horizontal</option>
+              <option value="vertical" ${p.orientation === 'vertical' ? 'selected' : ''}>↕ Vertical</option>
+            </select>
+            <label class="flex items-center gap-1 text-slate-700 cursor-pointer whitespace-nowrap">
+              <input type="checkbox" ${p.allow180 ? 'checked' : ''} data-edit-180="${p.id}" class="rounded border-slate-300 text-blue-600">
+              <span>${p.allow180 ? '0°/180°' : '0° Lock'}</span>
+            </label>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="bg-slate-900 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <div class="flex items-center gap-1.5">
+              <i data-lucide="box" class="w-4 h-4 text-blue-400"></i>
+              <input type="text" value="${prod}" data-rename-prod="${prod}" class="bg-slate-800 border border-slate-700 focus:border-blue-400 focus:outline-none rounded-lg px-2.5 py-1 text-sm font-bold text-white w-36">
+            </div>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">${parts.length} parts · ${totalCutsPerUnit} cuts / unit</span>
+            ${inOrder ? '<span class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-medium">In Active Order</span>' : '<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">Not in Order</span>'}
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1 bg-slate-800 rounded-lg p-1">
+              <select data-bulk-fab-sel="${prod}" class="bg-slate-800 text-xs text-slate-200 px-1.5 py-0.5 rounded focus:outline-none">
+                ${fabrics.map(f => `<option value="${f}">${f}</option>`).join('')}
+              </select>
+              <button type="button" data-bulk-fab-btn="${prod}" class="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-[11px] font-semibold text-white">Apply to All Parts</button>
+            </div>
+            <button type="button" data-add-part-to="${prod}" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1"><i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Part</button>
+            <button type="button" data-del-prod="${prod}" class="px-2.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete Product</button>
+          </div>
+        </div>
+        <div class="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">${partsHtml}</div>
+      </div>
+    `;
+  }).join('');
+
+  window.lucide?.createIcons();
+
+  grid.querySelectorAll('[data-rename-prod]').forEach(inp => inp.addEventListener('change', () => {
+    const oldName = inp.dataset.renameProd, newName = inp.value.trim();
+    if (!newName || newName === oldName) { inp.value = oldName; return; }
+    state.patterns.forEach(p => { if (p.product === oldName) p.product = newName; });
+    state.orderItems.forEach(o => { if (o.product === oldName) o.product = newName; });
+    if (state.activeProduct === oldName) state.activeProduct = newName;
+    saveState(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
+    showToast(`Renamed product ${oldName} → ${newName}`);
+  }));
+  grid.querySelectorAll('[data-bulk-fab-btn]').forEach(btn => btn.addEventListener('click', () => {
+    const prod = btn.dataset.bulkFabBtn;
+    const fab = grid.querySelector(`[data-bulk-fab-sel="${prod}"]`)?.value || state.materials[0].name;
+    const mat = getMaterialObj(fab);
+    state.patterns.forEach(p => { if (p.product === prod) { p.fabric = fab; if (mat.allow180 === false) p.allow180 = false; } });
+    saveState(); renderMaterialsBar(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
+    showToast(`Applied ${fab} to all parts of ${prod}`);
+  }));
+  grid.querySelectorAll('[data-add-part-to]').forEach(btn => btn.addEventListener('click', () => {
+    renderMaterialsBar();
+    document.getElementById('dig-prod').value = btn.dataset.addPartTo;
+    document.getElementById('digitizer-panel').classList.remove('hidden');
+    document.getElementById('digitizer-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+  grid.querySelectorAll('[data-del-prod]').forEach(btn => btn.addEventListener('click', () => {
+    const prod = btn.dataset.delProd;
+    state.patterns = state.patterns.filter(p => p.product !== prod);
+    state.orderItems = state.orderItems.filter(o => o.product !== prod);
+    saveState(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
+    showToast(`Deleted product ${prod}`);
+  }));
+  grid.querySelectorAll('[data-edit-name]').forEach(el => el.addEventListener('change', () => {
+    const p = state.patterns.find(x => x.id === el.dataset.editName);
+    if (p && el.value.trim()) { p.name = el.value.trim(); saveState(); showToast('Renamed part'); }
+  }));
+  grid.querySelectorAll('[data-edit-fab]').forEach(el => el.addEventListener('change', () => {
+    const p = state.patterns.find(x => x.id === el.dataset.editFab);
+    if (p) { p.fabric = el.value; if (getMaterialObj(el.value).allow180 === false) p.allow180 = false; saveState(); renderMaterialsBar(); renderGroupPills(); runAndRenderNesting(); }
+  }));
+  grid.querySelectorAll('[data-edit-w]').forEach(el => el.addEventListener('change', () => {
+    const p = state.patterns.find(x => x.id === el.dataset.editW);
+    if (p) { p.widthCm = Math.max(1, parseFloat(el.value) || p.widthCm); saveState(); runAndRenderNesting(); }
+  }));
+  grid.querySelectorAll('[data-edit-h]').forEach(el => el.addEventListener('change', () => {
+    const p = state.patterns.find(x => x.id === el.dataset.editH);
+    if (p) { p.heightCm = Math.max(1, parseFloat(el.value) || p.heightCm); saveState(); runAndRenderNesting(); }
+  }));
+  grid.querySelectorAll('[data-edit-q]').forEach(el => el.addEventListener('change', () => {
+    const p = state.patterns.find(x => x.id === el.dataset.editQ);
+    if (p) { p.qtyPerUnit = Math.max(1, parseInt(el.value, 10) || 1); saveState(); renderPatternLibrary(); runAndRenderNesting(); }
+  }));
+  grid.querySelectorAll('[data-edit-orient]').forEach(el => el.addEventListener('change', () => {
+    const p = state.patterns.find(x => x.id === el.dataset.editOrient);
+    if (p) { p.orientation = el.value; saveState(); runAndRenderNesting(); }
+  }));
+  grid.querySelectorAll('[data-edit-180]').forEach(el => el.addEventListener('change', () => {
+    const p = state.patterns.find(x => x.id === el.dataset.edit180);
+    if (p) { p.allow180 = el.checked; saveState(); renderPatternLibrary(); runAndRenderNesting(); }
+  }));
+  grid.querySelectorAll('[data-del-pat]').forEach(btn => btn.addEventListener('click', () => {
+    state.patterns = state.patterns.filter(x => x.id !== btn.dataset.delPat);
+    saveState(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
+    showToast('Part removed');
+  }));
+}
+
+export function runRollWidthOptimizer(switchTab) {
+  const selVal = document.getElementById('opt-fabric-select').value || `product::${state.activeProduct}`;
+  const [mode, key] = selVal.split('::');
+  const widths = [130, 140, 145, 150, 155, 160, 170, 180, 200];
+  const costRate = mode === 'fabric' ? getMaterialObj(key).costPerMeter : state.costPerMeter;
+
+  const results = widths.map(w => {
+    const r = nestBatch(mode, key, w, state.selvageCm, state.spacingCm, state.truePoly, state.allow180Global);
+    const totalM = r.totalRollLengthCm / 100;
+    return { width: w, totalM, layers: r.layers, util: r.utilization, waste: r.waste, cost: totalM * costRate, placed: r.placed.length };
+  });
+
+  const best = results.filter(r => r.placed > 0).reduce((a, b) => (!a || b.waste < a.waste ? b : a), null);
+  const tbody = document.getElementById('opt-table-body');
+  tbody.innerHTML = results.map(r => {
+    const isBest = best && r.width === best.width;
+    return `
+      <tr class="${isBest ? 'bg-emerald-50/70 font-semibold' : ''}">
+        <td class="py-2 pr-2 tabular-nums">${r.width} cm ${isBest ? '<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white">Best</span>' : ''}</td>
+        <td class="py-2 px-2 tabular-nums">${r.totalM.toFixed(1)} m <span class="text-[10px] text-slate-400">(${r.layers}L)</span></td>
+        <td class="py-2 px-2 tabular-nums ${isBest ? 'text-emerald-700' : 'text-rose-600'}">${r.waste.toFixed(1)}%</td>
+        <td class="py-2 px-2 tabular-nums">${Math.round(r.cost).toLocaleString()} EGP</td>
+        <td class="py-2 pl-2 text-right"><button type="button" data-apply-w="${r.width}" class="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:text-blue-700 text-[11px] font-medium">Use</button></td>
+      </tr>
+    `;
+  }).join('');
+
+  tbody.querySelectorAll('[data-apply-w]').forEach(btn => btn.addEventListener('click', () => {
+    state.rollWidthCm = parseInt(btn.dataset.applyW, 10);
+    state.layoutMode = mode;
+    if (mode === 'product') state.activeProduct = key; else state.activeFabric = key;
+    document.getElementById('in-roll-width').value = state.rollWidthCm;
+    syncRollLabels(); switchTab('nesting'); renderGroupPills(); runAndRenderNesting();
+    showToast(`Applied ${state.rollWidthCm} cm roll width`);
+  }));
+
+  const ctx = document.getElementById('opt-chart').getContext('2d');
+  if (state.optChart) state.optChart.destroy();
+  state.optChart = new window.Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: results.map(r => `${r.width} cm`),
+      datasets: [
+        { label: 'Utilization %', data: results.map(r => Number(r.util.toFixed(1))), backgroundColor: '#10b981', borderRadius: 6 },
+        { label: 'Waste %', data: results.map(r => Number(r.waste.toFixed(1))), backgroundColor: '#f43f5e', borderRadius: 6 }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, max: 100, ticks: { callback: v => `${v}%` } } },
+      plugins: { legend: { position: 'bottom' } }
+    }
+  });
+}
+
+export function renderFullSummary() {
+  const mode = state.layoutMode;
+  const keys = mode === 'product' ? getActiveOrderProducts() : getUniqueFabrics();
+  document.getElementById('summary-col-group').textContent = mode === 'product' ? 'Product (All Parts Merged)' : 'Fabric Roll Material';
+
+  let totalMeters = 0, totalCost = 0;
+  const rows = keys.map(k => {
+    const r = nestBatch(mode, k, state.rollWidthCm, state.selvageCm, state.spacingCm, state.truePoly, state.allow180Global);
+    const markerM = r.markerLengthCm / 100, totalM = r.totalRollLengthCm / 100;
+    const rate = mode === 'fabric' ? getMaterialObj(k).costPerMeter : state.costPerMeter;
+    const cost = totalM * rate;
+    totalMeters += totalM; totalCost += cost;
+    return { ...r, markerM, totalM, cost };
+  });
+
+  document.getElementById('summary-table-body').innerHTML = rows.map(r => `
+    <tr>
+      <td class="py-3 px-4 font-semibold text-slate-900">${r.label}</td>
+      <td class="py-3 px-4 tabular-nums text-slate-700">${r.setsSummary}</td>
+      <td class="py-3 px-4 tabular-nums font-semibold text-blue-700">${r.layers} layers <span class="text-xs font-normal text-slate-400">(${r.unitsCut} units)</span></td>
+      <td class="py-3 px-4 tabular-nums">${r.markerM.toFixed(2)} m</td>
+      <td class="py-3 px-4 tabular-nums font-bold text-slate-900">${r.totalM.toFixed(2)} m</td>
+      <td class="py-3 px-4 tabular-nums text-emerald-600 font-medium">${r.utilization.toFixed(1)}%</td>
+      <td class="py-3 px-4 tabular-nums text-rose-600 font-medium">${r.waste.toFixed(1)}%</td>
+      <td class="py-3 px-4 tabular-nums text-right font-semibold">${Math.round(r.cost).toLocaleString()} EGP</td>
+    </tr>
+  `).join('');
+
+  document.getElementById('summary-table-foot').innerHTML = `
+    <tr>
+      <td class="py-3 px-4">Total Order (${state.orderItems.map(o => `${o.targetUnits}× ${o.product}`).join(', ') || 'Empty'})</td>
+      <td class="py-3 px-4">—</td><td class="py-3 px-4">—</td><td class="py-3 px-4">—</td>
+      <td class="py-3 px-4 tabular-nums">${totalMeters.toFixed(2)} m</td>
+      <td class="py-3 px-4">—</td><td class="py-3 px-4">—</td>
+      <td class="py-3 px-4 tabular-nums text-right">${Math.round(totalCost).toLocaleString()} EGP</td>
+    </tr>
+  `;
+  state._summaryRows = rows;
+  return rows;
+}
